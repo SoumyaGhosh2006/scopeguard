@@ -1,0 +1,48 @@
+# ScopeGuard CODEOWNERS
+# Replace placeholder handles with real GitHub usernames before enabling branch protection.
+
+# Root config & bootstrap files (Tech Lead)
+/AGENTS.md @soumya-placeholder
+/pyproject.toml @soumya-placeholder
+/requirements.txt @soumya-placeholder
+/uv.lock @soumya-placeholder
+/.gitignore @soumya-placeholder
+/.python-version @soumya-placeholder
+/tests/test_guardrails.py @soumya-placeholder
+
+# Soumya Ghosh — Tech Lead, Core Platform Systems & GitHub Maintainer
+/.github/ @soumya-placeholder
+/.docs/ @soumya-placeholder
+/src/scopeguard/ir/ @soumya-placeholder
+/src/scopeguard/git_ops/ @soumya-placeholder
+/src/scopeguard/storage/ @soumya-placeholder
+/src/scopeguard/parsers/ @soumya-placeholder
+/src/scopeguard/cli/ @soumya-placeholder
+/src/scopeguard/assets/SKILL.md @soumya-placeholder
+/tests/test_contracts.py @soumya-placeholder
+/tests/git_ops/ @soumya-placeholder
+/tests/storage/ @soumya-placeholder
+/tests/parsers/ @soumya-placeholder
+/tests/cli/ @soumya-placeholder
+
+# Krishanu Kundu — Graph, History & Benchmarks
+/src/scopeguard/graph/ @krishanu-placeholder
+/src/scopeguard/history/ @krishanu-placeholder
+/benchmarks/ @krishanu-placeholder
+/tests/graph/ @krishanu-placeholder
+/tests/history/ @krishanu-placeholder
+/tests/benchmarks/ @krishanu-placeholder
+
+# Aishani Banerjee — Verifiers & Audit
+/src/scopeguard/verifiers/ @aishani-placeholder
+/src/scopeguard/audit/ @aishani-placeholder
+/tests/verifiers/ @aishani-placeholder
+/tests/audit/ @aishani-placeholder
+
+# Sourajit Pan — Report, Examples & Integration
+/src/scopeguard/report/ @sourajit-placeholder
+/examples/ @sourajit-placeholder
+/tests/report/ @sourajit-placeholder
+
+# Co-owned integration tests (Phase 1-2 suites)
+/tests/integration/ @soumya-placeholder @sourajit-placeholder

@@ -1,0 +1,25 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "scopeguard"
+version = "0.1.0"
+description = "Offline deterministic code-change and blast-radius verification engine for AI-assisted coding."
+requires-python = ">=3.11"
+dependencies = [
+    "tree-sitter>=0.25",
+    "tree-sitter-python",
+    "tree-sitter-typescript",
+]
+
+[project.scripts]
+scopeguard = "scopeguard.cli.main:main"
+
+[dependency-groups]
+dev = [
+    "pytest",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/scopeguard"]

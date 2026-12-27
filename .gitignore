@@ -1,0 +1,19 @@
+# ScopeGuard local state & caches
+.scopeguard/
+
+# Virtual environments
+.venv/
+
+# Python bytecode & build artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+# SQLite WAL sidecar files
+*.db-wal
+*.db-shm
+
+# Pytest cache
+.pytest_cache/
