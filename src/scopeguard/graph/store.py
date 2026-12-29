@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from pathlib import PurePosixPath
 
 from scopeguard.ir.models import (
     EdgeKind,
@@ -12,6 +11,8 @@ from scopeguard.ir.models import (
     SymbolKind,
     SymbolNode,
 )
+
+from scopeguard.ir.paths import normalize_repo_path
 
 NODE_KINDS: tuple[SymbolKind, ...] = (
     "repository",
@@ -22,11 +23,6 @@ NODE_KINDS: tuple[SymbolKind, ...] = (
     "function",
 )
 EDGE_KINDS: tuple[EdgeKind, ...] = ("contains", "calls", "imports", "extends")
-
-
-def _normalize_path(file_path: str) -> str:
-    """Normalize a repo-relative path to POSIX format without leading './'."""
-    return PurePosixPath(file_path.replace("\\", "/")).as_posix()
 
 
 class GraphStore:
@@ -63,7 +59,7 @@ class GraphStore:
 
     def remove_file(self, file_path: str) -> None:
         """Remove all nodes and edges owned by file_path in O(|V_file| + |E_file|)."""
-        norm_path = _normalize_path(file_path)
+        norm_path = normalize_repo_path(file_path)
 
         for sym_id in self._file_symbols.pop(norm_path, ()):
             self.nodes.pop(sym_id, None)
@@ -83,7 +79,7 @@ class GraphStore:
 
     def update_file(self, file_ir: FileIR) -> None:
         """Replace a single file's subgraph in O(delta V + delta E)."""
-        norm_path = _normalize_path(file_ir.file_path)
+        norm_path = normalize_repo_path(file_ir.file_path)
         self.remove_file(norm_path)
 
         sym_ids = self._file_symbols[norm_path]
