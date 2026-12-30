@@ -75,12 +75,14 @@ def _has_incoming_call_edge(
 ) -> bool:
     """Return True if symbol_id has at least one external incoming 'calls' edge."""
     if graph is not None:
-        if hasattr(graph, "incoming_edges"):
-            edges = graph.incoming_edges(symbol_id, kind="calls")
-            return any(
-                edge.kind == "calls" and edge.source_id != symbol_id
-                for edge in edges
-            )
+        for method_name in ("get_incoming_edges", "incoming_edges"):
+            getter = getattr(graph, method_name, None)
+            if callable(getter):
+                edges = getter(symbol_id, kind="calls")
+                return any(
+                    edge.kind == "calls" and edge.source_id != symbol_id
+                    for edge in edges
+                )
         if hasattr(graph, "reverse_bfs"):
             callers = graph.reverse_bfs([symbol_id], max_hops=1)
             return any(caller_id != symbol_id for caller_id in callers)

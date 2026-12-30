@@ -20,6 +20,22 @@ from scopeguard.verifiers.stage_b import (
 )
 
 
+class _StubGraphWithGetIncomingEdges:
+    """Stub mimicking GraphStore.get_incoming_edges(symbol_id, kind=...)."""
+
+    def __init__(self, edges: list[ReferenceEdge]) -> None:
+        self._edges = edges
+
+    def get_incoming_edges(
+        self, symbol_id: str, kind: EdgeKind | None = None
+    ) -> tuple[ReferenceEdge, ...]:
+        return tuple(
+            e
+            for e in self._edges
+            if e.target_id == symbol_id and (kind is None or e.kind == kind)
+        )
+
+
 class _StubGraphWithIncomingEdges:
     """Stub mimicking GraphStore.incoming_edges(symbol_id, kind=...)."""
 
@@ -263,6 +279,21 @@ def test_dead_helper_called_private_helper_not_flagged() -> None:
 
     # 3. graph=None fallback to after_ir.edges
     assert verify_stage_b_file(_changed(), before, after, graph=None) == []
+
+
+def test_dead_helper_cross_file_caller_via_get_incoming_edges_not_flagged() -> None:
+    helper_id = "src/service.py::_format_resp"
+    cross_file_caller = "src/routes.py::get_order"
+    after = _make_ir(
+        blob_sha="def456",
+        symbols=(_sym("_format_resp", loc=10, is_public=False),),
+        edges=(),
+    )
+    graph = _StubGraphWithGetIncomingEdges(
+        [ReferenceEdge(cross_file_caller, helper_id, "calls", 1.0)]
+    )
+
+    assert verify_stage_b_file(_changed(status="added"), None, after, graph=graph) == []
 
 
 def test_dead_helper_ignores_public_entry_points_and_preexisting_dead_helpers() -> None:
