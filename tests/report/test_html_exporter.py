@@ -15,6 +15,7 @@ from scopeguard.ir import (
 )
 from scopeguard.report.html_exporter import (
     _escape,
+    _render_blast_radius_svg,
     _render_risk_radar_svg,
     _render_route_findings_table,
     _render_violations_table,
@@ -52,8 +53,14 @@ def test_pass_report_html5_structure_and_offline_guarantees() -> None:
     assert "<style>" in rendered
     assert "http://" not in lowered
     assert "https://" not in lowered
-    assert "<script" not in lowered
+    assert "<script" in rendered
+    assert "innerhtml" not in lowered
     assert "<link " not in lowered
+    assert "textContent" in rendered
+    assert 'data-severity-filter="ALL"' in rendered
+    assert 'data-severity-filter="BLOCK"' in rendered
+    assert 'data-severity-filter="WARN"' in rendered
+    assert 'id="blast-node-detail"' in rendered
 
     assert "PASS" in rendered
     assert "badge-pass" in rendered
@@ -251,3 +258,239 @@ def test_write_html_report_writes_utf8_file(tmp_path: Path) -> None:
     assert written_path == destination
     assert destination.is_file()
     assert destination.read_text(encoding="utf-8") == render_html_report(output)
+
+
+def _extract_circle_positions(svg_html: str) -> list[tuple[float, float, float]]:
+    pattern = re.compile(
+        r'<circle class="blast-circle[^"]*" cx="([^"]+)" cy="([^"]+)" r="([^"]+)"'
+    )
+    return [(float(cx), float(cy), float(r)) for cx, cy, r in pattern.findall(svg_html)]
+
+
+def test_blast_radius_svg_multi_hop_layout_scaling_and_escaping() -> None:
+    xss_sym = "src/auth/<script>alert(1)</script>.py::verify_token"
+    payload: dict[str, object] = {
+        "seed_nodes": [
+            {
+                "symbol_id": xss_sym,
+                "file_path": r"src\auth\<script>alert(1)</script>.py",
+                "hop": 0,
+                "pagerank": 0.40,
+            }
+        ],
+        "impacted_nodes": [
+            {
+                "symbol_id": "src/api/login.py::handle_login",
+                "file_path": "src/api/login.py",
+                "hop": 1,
+                "pagerank": 0.25,
+            },
+            {
+                "symbol_id": "src/api/refresh.py::refresh_session",
+                "file_path": "src/api/refresh.py",
+                "hop": 1,
+                "pagerank": 0.05,
+            },
+            {
+                "symbol_id": "src/routes/users.py::get_profile",
+                "file_path": "src/routes/users.py",
+                "hop": 2,
+                "pagerank": 0.15,
+            },
+            {
+                "symbol_id": "src/app/main.py::dispatch_request",
+                "file_path": "src/app/main.py",
+                "hop": 3,
+                "pagerank": 0.10,
+            },
+        ],
+        "edges": [
+            {
+                "source": xss_sym,
+                "target": "src/api/login.py::handle_login",
+                "confidence": 1.0,
+            },
+            {
+                "source": xss_sym,
+                "target": "src/api/refresh.py::refresh_session",
+                "confidence": 0.3,
+            },
+            {
+                "source": "src/api/login.py::handle_login",
+                "target": "src/routes/users.py::get_profile",
+                "confidence": 1.0,
+            },
+            {
+                "source": "src/routes/users.py::get_profile",
+                "target": "src/app/main.py::dispatch_request",
+                "confidence": 1.0,
+            },
+        ],
+    }
+
+    svg_html = _render_blast_radius_svg(payload)
+    assert svg_html == _render_blast_radius_svg(payload)
+    assert "<svg " in svg_html
+    assert "<defs>" in svg_html
+    assert '<marker id="blast-arrow"' in svg_html
+    assert 'marker-end="url(#blast-arrow)"' in svg_html
+    assert "<path " in svg_html
+    assert "blast-edge-dynamic" in svg_html
+
+    # Escaped node label and data-* attributes (no raw script tags)
+    assert "<script>alert(1)</script>" not in svg_html
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in svg_html
+    assert 'data-hop="0"' in svg_html
+    assert 'data-hop="1"' in svg_html
+    assert 'data-hop="2"' in svg_html
+    assert 'data-hop="3"' in svg_html
+    assert "src/auth/&lt;script&gt;alert(1)&lt;/script&gt;.py" in svg_html
+
+    # Verify deterministic hop column x-coordinates (95, 285, 475, 665) and radius scaling
+    circles = _extract_circle_positions(svg_html)
+    assert len(circles) == 5
+    xs = {cx for cx, _, _ in circles}
+    assert xs == {95.0, 285.0, 475.0, 665.0}
+
+    radii = [r for _, _, r in circles]
+    assert max(radii) == 22.0
+    assert min(radii) >= 10.0
+    assert circles[0][2] > circles[1][2] > circles[2][2]  # 0.40 > 0.25 > 0.05
+
+
+def test_blast_radius_svg_dense_column_avoids_overlap() -> None:
+    callers = [
+        {
+            "symbol_id": f"src/mod_{i}.py::caller_{i}",
+            "file_path": f"src/mod_{i}.py",
+            "hop": 1,
+            "pagerank": 0.05 + i * 0.01,
+        }
+        for i in range(8)
+    ]
+    payload: dict[str, object] = {
+        "seed_nodes": [
+            {
+                "symbol_id": "src/core.py::target_fn",
+                "file_path": "src/core.py",
+                "hop": 0,
+                "pagerank": 0.50,
+            }
+        ],
+        "impacted_nodes": callers,
+        "edges": [
+            {"source": "src/core.py::target_fn", "target": c["symbol_id"]}
+            for c in callers
+        ],
+    }
+
+    svg_html = _render_blast_radius_svg(payload)
+    hop1_ys = sorted(cy for cx, cy, _ in _extract_circle_positions(svg_html) if cx == 285.0)
+    assert len(hop1_ys) == 8
+    min_gap = min(b - a for a, b in zip(hop1_ys, hop1_ys[1:]))
+    assert min_gap >= 64.0
+
+
+def test_blast_radius_svg_empty_and_zero_caller_fallbacks() -> None:
+    for empty_payload in (
+        None,
+        {},
+        {"seed_nodes": [], "impacted_nodes": [], "edges": []},
+        {
+            "seed_nodes": [
+                {
+                    "symbol_id": "src/core.py::leaf_fn",
+                    "file_path": "src/core.py",
+                    "hop": 0,
+                    "pagerank": 0.1,
+                }
+            ],
+            "impacted_nodes": [],
+            "edges": [],
+        },
+    ):
+        rendered_slot = _render_blast_radius_svg(empty_payload)
+        assert "<svg" not in rendered_slot
+        assert "Zero downstream callers impacted" in rendered_slot
+
+
+def test_full_html_report_includes_filters_and_inspector_without_innerhtml() -> None:
+    output = CheckOutput(
+        status="BLOCK",
+        exit_code=2,
+        mode_hint="cleanup",
+        violations=[
+            Violation(
+                rule_id=SG_GUARD_DEL,
+                severity="BLOCK",
+                file_path="src/auth/jwt.py",
+                line=12,
+                symbol="verify",
+                message="Guard removed.",
+                suggested_action="Restore guard.",
+            ),
+            Violation(
+                rule_id=SG_BLAST_RADIUS,
+                severity="WARN",
+                file_path="src/auth/jwt.py",
+                line=20,
+                symbol="decode",
+                message="Multiple callers affected.",
+                suggested_action="Check callers.",
+            ),
+        ],
+        metrics={"elapsed_ms": 22, "impacted_nodes": 2, "max_pagerank": 0.3},
+    )
+    graph_payload: dict[str, object] = {
+        "seed_nodes": [
+            {
+                "symbol_id": "src/auth/jwt.py::verify",
+                "file_path": "src/auth/jwt.py",
+                "hop": 0,
+                "pagerank": 0.30,
+            }
+        ],
+        "impacted_nodes": [
+            {
+                "symbol_id": "src/api/session.py::login",
+                "file_path": "src/api/session.py",
+                "hop": 1,
+                "pagerank": 0.18,
+            },
+            {
+                "symbol_id": "src/api/routes.py::auth_middleware",
+                "file_path": "src/api/routes.py",
+                "hop": 2,
+                "pagerank": 0.12,
+            },
+        ],
+        "edges": [
+            {
+                "source": "src/auth/jwt.py::verify",
+                "target": "src/api/session.py::login",
+            },
+            {
+                "source": "src/api/session.py::login",
+                "target": "src/api/routes.py::auth_middleware",
+            },
+        ],
+    }
+
+    rendered = render_html_report(output, graph_payload=graph_payload)
+    lowered = rendered.lower()
+
+    assert "http://" not in lowered
+    assert "https://" not in lowered
+    assert "innerhtml" not in lowered
+    assert "textContent" in rendered
+    assert 'data-severity-filter="ALL"' in rendered
+    assert 'data-severity-filter="BLOCK"' in rendered
+    assert 'data-severity-filter="WARN"' in rendered
+    assert 'data-severity="BLOCK"' in rendered
+    assert 'data-severity="WARN"' in rendered
+    assert 'id="blast-node-detail"' in rendered
+    assert 'id="blast-detail-symbol"' in rendered
+    assert 'id="blast-detail-file"' in rendered
+    assert 'id="blast-detail-hop"' in rendered
+    assert 'id="blast-detail-pagerank"' in rendered
+    assert '<marker id="blast-arrow"' in rendered

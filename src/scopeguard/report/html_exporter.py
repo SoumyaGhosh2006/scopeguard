@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from dataclasses import dataclass
 import html
 import math
 from pathlib import Path
@@ -17,6 +19,21 @@ _RADAR_GRID_LEVELS = (0.25, 0.50, 0.75, 1.00)
 
 _IMPACT_NODES_SCALE = 10.0
 _MISSING_COCHANGES_SCALE = 5.0
+
+_BLAST_VIEWBOX_WIDTH = 760.0
+_BLAST_PAD_X = 95.0
+_BLAST_TOP_MARGIN = 64.0
+_BLAST_BOTTOM_MARGIN = 36.0
+_BLAST_MIN_HEIGHT = 300.0
+_BLAST_ROW_PITCH = 64.0
+_BLAST_NODE_MIN_RADIUS = 10.0
+_BLAST_NODE_MAX_RADIUS = 22.0
+_BLAST_COLUMN_LABELS = (
+    "Modified (Hop 0)",
+    "Hop 1",
+    "Hop 2",
+    "Hop 3",
+)
 
 _INLINE_CSS = """\
 :root {
@@ -38,6 +55,7 @@ _INLINE_CSS = """\
   --warn-border: rgba(251, 191, 36, 0.4);
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body {
   margin: 0;
   padding: 24px 16px 48px;
@@ -158,6 +176,53 @@ body {
   font-size: 1rem;
   font-weight: 600;
 }
+.section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.section-header .section-title {
+  margin: 0;
+}
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.filter-pill {
+  cursor: pointer;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.filter-pill:hover {
+  color: var(--text);
+  border-color: #475569;
+}
+.filter-pill.is-active {
+  background: rgba(56, 189, 248, 0.16);
+  color: var(--accent);
+  border-color: rgba(56, 189, 248, 0.45);
+}
+.filter-pill[data-severity-filter="BLOCK"].is-active {
+  background: var(--block-bg);
+  color: var(--block-fg);
+  border-color: var(--block-border);
+}
+.filter-pill[data-severity-filter="WARN"].is-active {
+  background: var(--warn-bg);
+  color: var(--warn-fg);
+  border-color: var(--warn-border);
+}
 .radar-wrap {
   display: flex;
   flex-direction: column;
@@ -217,22 +282,106 @@ body {
   border: 1px solid var(--border);
   font-size: 0.8rem;
 }
-.placeholder-slot {
+.blast-wrap {
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  text-align: center;
-  min-height: 280px;
-  padding: 24px;
-  border: 1.5px dashed #475569;
+  gap: 12px;
+}
+.blast-svg-frame {
+  border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface-alt);
-  color: var(--muted);
+  padding: 8px;
+  overflow-x: auto;
 }
-.placeholder-slot strong {
-  color: var(--text);
-  margin-bottom: 6px;
+.blast-svg {
+  width: 100%;
+  min-width: 560px;
+  height: auto;
+  display: block;
+}
+.blast-col-guide {
+  stroke: #1e293b;
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+.blast-col-title {
+  fill: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.blast-edge {
+  fill: none;
+  stroke: #64748b;
+  stroke-width: 1.6;
+}
+.blast-edge-dynamic {
+  stroke: #94a3b8;
+  stroke-dasharray: 5 4;
+}
+.blast-node {
+  cursor: pointer;
+  outline: none;
+}
+.blast-circle {
+  stroke-width: 2;
+}
+.blast-hop-0 {
+  fill: rgba(244, 63, 94, 0.25);
+  stroke: #fb7185;
+}
+.blast-hop-1 {
+  fill: rgba(245, 158, 11, 0.24);
+  stroke: #fbbf24;
+}
+.blast-hop-2 {
+  fill: rgba(56, 189, 248, 0.22);
+  stroke: #38bdf8;
+}
+.blast-hop-3 {
+  fill: rgba(16, 185, 129, 0.20);
+  stroke: #34d399;
+}
+.blast-node:hover .blast-circle,
+.blast-node:focus-visible .blast-circle,
+.blast-node.is-selected .blast-circle {
+  stroke: #f8fafc;
+  stroke-width: 3;
+}
+.blast-label {
+  fill: var(--text);
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  pointer-events: none;
+}
+.node-detail-card {
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.node-detail-title {
+  color: var(--muted);
+  font-size: 0.8rem;
+  margin-bottom: 8px;
+}
+.node-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+.node-detail-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.node-detail-item span {
+  color: var(--muted);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 .table-wrap {
   overflow-x: auto;
@@ -310,6 +459,107 @@ code {
   font-size: 0.9rem;
 }
 """
+
+
+_INLINE_JS = """\
+(function () {
+  "use strict";
+
+  var filterButtons = document.querySelectorAll("[data-severity-filter]");
+  var violationRows = document.querySelectorAll("#violations-table tbody tr[data-severity]");
+  var filterEmpty = document.getElementById("violations-filter-empty");
+
+  function applySeverityFilter(level) {
+    var visibleCount = 0;
+    for (var i = 0; i < filterButtons.length; i++) {
+      var btn = filterButtons[i];
+      var active = btn.getAttribute("data-severity-filter") === level;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    }
+    for (var j = 0; j < violationRows.length; j++) {
+      var row = violationRows[j];
+      var matches = level === "ALL" || row.getAttribute("data-severity") === level;
+      row.hidden = !matches;
+      if (matches) {
+        visibleCount += 1;
+      }
+    }
+    if (filterEmpty) {
+      filterEmpty.hidden = violationRows.length === 0 || visibleCount > 0;
+    }
+  }
+
+  for (var b = 0; b < filterButtons.length; b++) {
+    filterButtons[b].addEventListener("click", function (event) {
+      var level = event.currentTarget.getAttribute("data-severity-filter") || "ALL";
+      applySeverityFilter(level);
+    });
+  }
+
+  var graphNodes = document.querySelectorAll(".blast-node[data-symbol]");
+  var detailStatus = document.getElementById("blast-detail-status");
+  var detailSymbol = document.getElementById("blast-detail-symbol");
+  var detailFile = document.getElementById("blast-detail-file");
+  var detailHop = document.getElementById("blast-detail-hop");
+  var detailPagerank = document.getElementById("blast-detail-pagerank");
+
+  function inspectNode(node) {
+    for (var i = 0; i < graphNodes.length; i++) {
+      graphNodes[i].classList.remove("is-selected");
+    }
+    node.classList.add("is-selected");
+    var symbol = node.getAttribute("data-symbol") || "unknown";
+    var file = node.getAttribute("data-file") || "unknown";
+    var hop = node.getAttribute("data-hop") || "0";
+    var pagerank = node.getAttribute("data-pagerank") || "0.0000";
+
+    if (detailStatus) {
+      detailStatus.textContent = "Inspecting selected graph node:";
+    }
+    if (detailSymbol) {
+      detailSymbol.textContent = symbol;
+    }
+    if (detailFile) {
+      detailFile.textContent = file;
+    }
+    if (detailHop) {
+      detailHop.textContent = hop === "0" ? "0 (Modified Seed)" : hop;
+    }
+    if (detailPagerank) {
+      detailPagerank.textContent = pagerank;
+    }
+  }
+
+  for (var n = 0; n < graphNodes.length; n++) {
+    graphNodes[n].addEventListener("click", function (event) {
+      inspectNode(event.currentTarget);
+    });
+    graphNodes[n].addEventListener("keydown", function (event) {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        inspectNode(event.currentTarget);
+      }
+    });
+  }
+})();
+"""
+
+
+@dataclass(frozen=True)
+class _BlastNode:
+    symbol_id: str
+    file_path: str
+    hop: int
+    pagerank: float
+
+
+@dataclass(frozen=True)
+class _BlastEdge:
+    source_id: str
+    target_id: str
+    confidence: float
+    kind: str
 
 
 def _escape(value: object) -> str:
@@ -450,6 +700,261 @@ def _render_risk_radar_svg(metrics: dict[str, float | int]) -> str:
     return f'<div class="radar-wrap">{svg}<div class="radar-legend">{legend_items}</div></div>'
 
 
+def _short_symbol_label(symbol_id: str, max_len: int = 22) -> str:
+    """Extract a compact display label for SVG nodes while preserving full symbol_id in data-*."""
+    tail = symbol_id.split("::")[-1] if "::" in symbol_id else symbol_id
+    label = tail.strip() or symbol_id
+    if len(label) <= max_len:
+        return label
+    return f"{label[: max_len - 3]}..."
+
+
+def _coerce_blast_node(raw: object, default_hop: int) -> _BlastNode | None:
+    """Normalize a raw blast-radius node mapping into a deterministic _BlastNode."""
+    if not isinstance(raw, Mapping):
+        return None
+    symbol_id = str(
+        raw.get("symbol_id") or raw.get("id") or raw.get("symbol") or ""
+    ).strip()
+    if not symbol_id:
+        return None
+
+    raw_file = str(raw.get("file_path") or "")
+    if not raw_file and "::" in symbol_id:
+        raw_file = symbol_id.split("::", maxsplit=1)[0]
+    file_path = _display_path(raw_file)
+
+    hop_raw = int(_safe_float(raw.get("hop", default_hop), default=float(default_hop)))
+    hop = max(0, min(3, hop_raw))
+    pagerank = max(0.0, _safe_float(raw.get("pagerank", 0.0), default=0.0))
+    return _BlastNode(
+        symbol_id=symbol_id,
+        file_path=file_path,
+        hop=hop,
+        pagerank=pagerank,
+    )
+
+
+def _extract_blast_graph(
+    graph_payload: dict[str, object] | None,
+) -> tuple[list[_BlastNode], list[_BlastEdge]]:
+    """Extract deduplicated nodes and directed edges from graph_payload."""
+    if not isinstance(graph_payload, Mapping) or not graph_payload:
+        return [], []
+
+    node_map: dict[str, _BlastNode] = {}
+
+    def _merge_nodes(items: object, default_hop: int) -> None:
+        if not isinstance(items, (list, tuple)):
+            return
+        for item in items:
+            node = _coerce_blast_node(item, default_hop=default_hop)
+            if node is None:
+                continue
+            existing = node_map.get(node.symbol_id)
+            if existing is None:
+                node_map[node.symbol_id] = node
+            elif node.hop < existing.hop or (
+                node.hop == existing.hop and node.pagerank > existing.pagerank
+            ):
+                node_map[node.symbol_id] = node
+
+    for key in ("seed_nodes", "modified_nodes", "seeds"):
+        _merge_nodes(graph_payload.get(key), default_hop=0)
+    for key in ("impacted_nodes", "caller_nodes", "callers", "nodes"):
+        _merge_nodes(graph_payload.get(key), default_hop=1)
+
+    raw_edges = graph_payload.get("edges")
+    edges: list[_BlastEdge] = []
+    seen_edges: set[tuple[str, str, str]] = set()
+    if isinstance(raw_edges, (list, tuple)):
+        for item in raw_edges:
+            if isinstance(item, Mapping):
+                src = str(
+                    item.get("source")
+                    or item.get("source_id")
+                    or item.get("from")
+                    or ""
+                ).strip()
+                dst = str(
+                    item.get("target")
+                    or item.get("target_id")
+                    or item.get("to")
+                    or ""
+                ).strip()
+                confidence = _clamp01(_safe_float(item.get("confidence", 1.0), 1.0))
+                kind = str(item.get("kind") or "calls").strip() or "calls"
+            elif isinstance(item, (list, tuple)) and len(item) >= 2:
+                src = str(item[0]).strip()
+                dst = str(item[1]).strip()
+                confidence = 1.0
+                kind = "calls"
+            else:
+                continue
+
+            if not src or not dst or src == dst:
+                continue
+            if src not in node_map or dst not in node_map:
+                continue
+            edge_key = (src, dst, kind)
+            if edge_key in seen_edges:
+                continue
+            seen_edges.add(edge_key)
+            edges.append(
+                _BlastEdge(
+                    source_id=src,
+                    target_id=dst,
+                    confidence=confidence,
+                    kind=kind,
+                )
+            )
+
+    return list(node_map.values()), edges
+
+
+def _blast_node_radius(pagerank: float, max_pagerank: float) -> float:
+    """Scale circle radius smoothly in [10, 22] by normalized PageRank score."""
+    if max_pagerank <= 0.0:
+        return _BLAST_NODE_MIN_RADIUS
+    ratio = _clamp01(pagerank / max_pagerank)
+    return _BLAST_NODE_MIN_RADIUS + (
+        _BLAST_NODE_MAX_RADIUS - _BLAST_NODE_MIN_RADIUS
+    ) * math.sqrt(ratio)
+
+
+def _render_blast_radius_svg(graph_payload: dict[str, object] | None) -> str:
+    """Render a deterministic 4-column (hop 0..3) Blast-Radius Dependency Graph SVG."""
+    nodes, edges = _extract_blast_graph(graph_payload)
+    if not nodes or not any(node.hop >= 1 for node in nodes):
+        return (
+            '<div class="empty-state" data-testid="blast-empty-state">'
+            "Zero downstream callers impacted (0 nodes across hops 1–3)."
+            "</div>"
+        )
+
+    columns: dict[int, list[_BlastNode]] = {0: [], 1: [], 2: [], 3: []}
+    for node in nodes:
+        columns[node.hop].append(node)
+    for hop in columns:
+        columns[hop].sort(key=lambda n: (-n.pagerank, n.file_path, n.symbol_id))
+
+    max_col_count = max(len(columns[hop]) for hop in range(4))
+    viewbox_height = max(
+        _BLAST_MIN_HEIGHT,
+        _BLAST_TOP_MARGIN
+        + _BLAST_BOTTOM_MARGIN
+        + max(1, max_col_count) * _BLAST_ROW_PITCH,
+    )
+    usable_y = viewbox_height - _BLAST_TOP_MARGIN - _BLAST_BOTTOM_MARGIN
+    col_step = (_BLAST_VIEWBOX_WIDTH - 2.0 * _BLAST_PAD_X) / 3.0
+    max_pagerank = max((n.pagerank for n in nodes), default=0.0)
+
+    positions: dict[str, tuple[float, float, float]] = {}
+    column_guides: list[str] = []
+    for hop in range(4):
+        cx = _BLAST_PAD_X + hop * col_step
+        column_guides.append(
+            f'<line class="blast-col-guide" x1="{cx:.2f}" y1="{_BLAST_TOP_MARGIN - 16.0:.2f}" '
+            f'x2="{cx:.2f}" y2="{viewbox_height - 14.0:.2f}" />'
+            f'<text class="blast-col-title" x="{cx:.2f}" y="26.00" '
+            f'text-anchor="middle">{_escape(_BLAST_COLUMN_LABELS[hop])}</text>'
+        )
+
+        col_nodes = columns[hop]
+        if not col_nodes:
+            continue
+        step_y = usable_y / len(col_nodes)
+        for idx, node in enumerate(col_nodes):
+            cy = _BLAST_TOP_MARGIN + (idx + 0.5) * step_y
+            radius = _blast_node_radius(node.pagerank, max_pagerank)
+            positions[node.symbol_id] = (cx, cy, radius)
+
+    edge_elements: list[str] = []
+    for edge in sorted(edges, key=lambda e: (e.source_id, e.target_id, e.kind)):
+        src_pos = positions.get(edge.source_id)
+        dst_pos = positions.get(edge.target_id)
+        if src_pos is None or dst_pos is None:
+            continue
+        x1, y1, r1 = src_pos
+        x2, y2, r2 = dst_pos
+        dx = x2 - x1
+        dy = y2 - y1
+        dist = math.hypot(dx, dy)
+        if dist <= (r1 + r2 + 6.0):
+            continue
+
+        if abs(dx) < 1.0:
+            sign_y = 1.0 if dy >= 0.0 else -1.0
+            sx = x1 + r1 * 0.7
+            sy = y1 + sign_y * (r1 * 0.7)
+            tx = x2 + r2 * 0.7
+            ty = y2 - sign_y * (r2 * 0.7 + 4.0)
+            ctrl_x = x1 + 42.0
+            ctrl_y = (sy + ty) / 2.0
+            path_d = (
+                f"M {sx:.2f},{sy:.2f} Q {ctrl_x:.2f},{ctrl_y:.2f} {tx:.2f},{ty:.2f}"
+            )
+        else:
+            ux = dx / dist
+            uy = dy / dist
+            sx = x1 + ux * (r1 + 2.0)
+            sy = y1 + uy * (r1 + 2.0)
+            tx = x2 - ux * (r2 + 5.0)
+            ty = y2 - uy * (r2 + 5.0)
+            mid_x = (sx + tx) / 2.0
+            path_d = (
+                f"M {sx:.2f},{sy:.2f} C {mid_x:.2f},{sy:.2f} "
+                f"{mid_x:.2f},{ty:.2f} {tx:.2f},{ty:.2f}"
+            )
+
+        edge_class = (
+            "blast-edge blast-edge-dynamic" if edge.confidence < 0.5 else "blast-edge"
+        )
+        edge_elements.append(
+            f'<path class="{edge_class}" d="{path_d}" '
+            f'data-source="{_escape(edge.source_id)}" '
+            f'data-target="{_escape(edge.target_id)}" '
+            'marker-end="url(#blast-arrow)" />'
+        )
+
+    node_elements: list[str] = []
+    for hop in range(4):
+        for node in columns[hop]:
+            cx, cy, radius = positions[node.symbol_id]
+            short_label = _short_symbol_label(node.symbol_id)
+            label_y = cy + radius + 14.0
+            node_elements.append(
+                f'<g class="blast-node" tabindex="0" role="button" '
+                f'aria-label="{_escape(node.symbol_id)}" '
+                f'data-symbol="{_escape(node.symbol_id)}" '
+                f'data-file="{_escape(node.file_path)}" '
+                f'data-hop="{node.hop}" '
+                f'data-pagerank="{node.pagerank:.4f}">'
+                f'<title>{_escape(node.symbol_id)}</title>'
+                f'<circle class="blast-circle blast-hop-{node.hop}" '
+                f'cx="{cx:.2f}" cy="{cy:.2f}" r="{radius:.2f}" />'
+                f'<text class="blast-label" x="{cx:.2f}" y="{label_y:.2f}" '
+                f'text-anchor="middle">{_escape(short_label)}</text>'
+                "</g>"
+            )
+
+    svg = (
+        f'<svg class="blast-svg" viewBox="0 0 {_BLAST_VIEWBOX_WIDTH:.0f} {viewbox_height:.0f}" '
+        'role="img" aria-label="Blast-Radius Dependency Graph">'
+        "<defs>"
+        '<marker id="blast-arrow" viewBox="0 0 10 10" refX="9" refY="5" '
+        'markerWidth="6" markerHeight="6" orient="auto-start-reverse">'
+        '<path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#64748b" />'
+        "</marker>"
+        "</defs>"
+        + "".join(column_guides)
+        + "".join(edge_elements)
+        + "".join(node_elements)
+        + "</svg>"
+    )
+    return f'<div class="blast-svg-frame">{svg}</div>'
+
+
 def _severity_badge_class(severity: str) -> str:
     return "badge-block" if severity.upper() == "BLOCK" else "badge-warn"
 
@@ -462,9 +967,10 @@ def _render_violations_table(violations: tuple[Violation, ...]) -> str:
     rows: list[str] = []
     for violation in violations:
         sev_class = _severity_badge_class(violation.severity)
+        sev_upper = str(violation.severity).upper()
         location = f"{_display_path(violation.file_path)}:{violation.line}"
         rows.append(
-            "<tr>"
+            f'<tr data-severity="{_escape(sev_upper)}">'
             f'<td><span class="badge {sev_class}">{_escape(violation.severity)}</span></td>'
             f"<td><code>{_escape(violation.rule_id)}</code></td>"
             f"<td><code>{_escape(location)}</code></td>"
@@ -476,7 +982,7 @@ def _render_violations_table(violations: tuple[Violation, ...]) -> str:
 
     return (
         '<div class="table-wrap">'
-        "<table>"
+        '<table id="violations-table">'
         "<thead><tr>"
         "<th>Severity</th>"
         "<th>Rule ID</th>"
@@ -552,8 +1058,6 @@ def render_html_report(
     graph_payload: dict[str, object] | None = None,
 ) -> str:
     """Render a self-contained offline HTML5 verification report for CheckOutput."""
-    _ = graph_payload  # Reserved for Days 6-7 Blast-Radius Dependency Graph slot.
-
     status_upper = str(output.status).upper()
     status_badge_class = "badge-pass" if status_upper == "PASS" else "badge-block"
 
@@ -598,6 +1102,7 @@ def render_html_report(
     )
 
     radar_html = _render_risk_radar_svg(metrics)
+    blast_graph_html = _render_blast_radius_svg(graph_payload)
     violations_html = _render_violations_table(tuple(output.violations))
     route_findings_html = _render_route_findings_table(tuple(output.route_findings))
 
@@ -634,21 +1139,39 @@ def render_html_report(
         "      </article>\n"
         '      <article id="blast-radius-graph-slot" class="card" data-slot="blast-radius-graph">\n'
         '        <h2 class="section-title">Blast-Radius Dependency Graph</h2>\n'
-        '        <div class="placeholder-slot">\n'
-        "          <strong>Reserved Slot (Days 6–7)</strong>\n"
-        "          <span>Interactive 3-hop dependency graph SVG and vanilla JS filters will render here.</span>\n"
+        '        <div class="blast-wrap">\n'
+        f"          {blast_graph_html}\n"
+        '          <div id="blast-node-detail" class="node-detail-card" data-testid="blast-node-detail">\n'
+        '            <div id="blast-detail-status" class="node-detail-title">Click any graph node to inspect its symbol, file path, hop distance, and PageRank score.</div>\n'
+        '            <div class="node-detail-grid">\n'
+        '              <div class="node-detail-item"><span>Symbol</span><code id="blast-detail-symbol">—</code></div>\n'
+        '              <div class="node-detail-item"><span>File</span><code id="blast-detail-file">—</code></div>\n'
+        '              <div class="node-detail-item"><span>Hop</span><code id="blast-detail-hop">—</code></div>\n'
+        '              <div class="node-detail-item"><span>PageRank</span><code id="blast-detail-pagerank">—</code></div>\n'
+        "            </div>\n"
+        "          </div>\n"
         "        </div>\n"
         "      </article>\n"
         "    </section>\n"
         '    <section class="card">\n'
-        '      <h2 class="section-title">Violations</h2>\n'
+        '      <div class="section-header">\n'
+        '        <h2 class="section-title">Violations</h2>\n'
+        '        <div class="filter-bar" role="group" aria-label="Filter violations by severity">\n'
+        '          <button type="button" class="filter-pill is-active" data-severity-filter="ALL" aria-pressed="true">ALL</button>\n'
+        '          <button type="button" class="filter-pill" data-severity-filter="BLOCK" aria-pressed="false">BLOCK</button>\n'
+        '          <button type="button" class="filter-pill" data-severity-filter="WARN" aria-pressed="false">WARN</button>\n'
+        "        </div>\n"
+        "      </div>\n"
         f"      {violations_html}\n"
+        '      <div id="violations-filter-empty" class="empty-state" hidden>No violations match the selected severity filter.</div>\n'
         "    </section>\n"
         '    <section class="card">\n'
         '      <h2 class="section-title">Tier 2 Audit Route Findings</h2>\n'
         f"      {route_findings_html}\n"
         "    </section>\n"
         "  </main>\n"
+        "  <script>\n"
+        f"{_INLINE_JS}  </script>\n"
         "</body>\n"
         "</html>\n"
     )
