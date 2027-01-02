@@ -149,11 +149,16 @@ def parse_python_file(file_path: str, source: str, blob_sha: str) -> FileIR:
     class_id_by_name: dict[str, str] = {}
     pending_extends: list[tuple[str, list[str]]] = []
 
-    def _visit(node: Node, scope_names: list[str], parent_id: str) -> None:
+    def _visit(
+        node: Node,
+        scope_names: list[str],
+        parent_id: str,
+        span_start_byte: int | None = None,
+    ) -> None:
         if node.type == "decorated_definition":
             for child in node.children:
                 if child.type in ("class_definition", "function_definition"):
-                    _visit(child, scope_names, parent_id)
+                    _visit(child, scope_names, parent_id, span_start_byte=node.start_byte)
             return
 
         if node.type == "class_definition":
@@ -194,7 +199,8 @@ def parse_python_file(file_path: str, source: str, blob_sha: str) -> FileIR:
                     confidence=1.0,
                 )
             )
-            spans.append((node.start_byte, node.end_byte, sym_id))
+            span_start = span_start_byte if span_start_byte is not None else node.start_byte
+            spans.append((span_start, node.end_byte, sym_id))
             class_id_by_name.setdefault(name, sym_id)
             if base_names:
                 pending_extends.append((sym_id, base_names))
@@ -238,7 +244,8 @@ def parse_python_file(file_path: str, source: str, blob_sha: str) -> FileIR:
                     confidence=1.0,
                 )
             )
-            spans.append((node.start_byte, node.end_byte, sym_id))
+            span_start = span_start_byte if span_start_byte is not None else node.start_byte
+            spans.append((span_start, node.end_byte, sym_id))
 
             body = node.child_by_field_name("body")
             if body is not None:

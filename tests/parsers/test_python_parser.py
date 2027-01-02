@@ -134,6 +134,13 @@ def test_sample():
     assert "pytest_raises" in kinds
     assert kinds.count("ignore_comment") == 2
 
+    # Ensure skip_marker is attributed to the decorated function, not the file symbol.
+    skip_markers = [a for a in before_ir.assertions if a.kind == "skip_marker"]
+    assert len(skip_markers) == 1
+    assert skip_markers[0].parent_symbol_id == format_symbol_id(
+        "tests/test_sample.py", "module", "test_sample"
+    )
+
     # Ensure ScopeGuard waiver is excluded from ignore_comment suppressions.
     assert not any("scopeguard: ignore" in a.raw_tag for a in before_ir.assertions)
     # Multi-byte UTF-8 text is sliced accurately without mojibake.
